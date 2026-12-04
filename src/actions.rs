@@ -1843,7 +1843,7 @@ impl App {
         // going up, Esc clears them and Space is one more letter, not the folder sizes
         let t = &mut self.tabs[self.cur];
         if widget_focus.is_none() && !in_tree && !t.search.is_empty() {
-            // the list grows back, so row 0 is no longer the anchor typing set
+            // the list grows back, so a row number picked on the narrowed list goes stale
             if k(Modifiers::NONE, Key::Backspace) {
                 t.search.pop();
                 (t.dirty, t.anchor) = (true, None);
