@@ -102,6 +102,7 @@ impl App {
             tabs: vec![Tab::new(start)],
             cur: 0,
             filter_open: false,
+            field_was: false,
             index: None,
             index_busy: false,
             index_scanned: None,
@@ -116,8 +117,6 @@ impl App {
             space_stale: false,
             shot_biggest: false,
             kbd_focus: false,
-            typed: String::new(),
-            typed_at: 0.0,
             told_tray: false,
             inactive_pane: false,
             tree_at: PathBuf::new(),
@@ -1767,6 +1766,8 @@ impl App {
     }
 
     pub(crate) fn keys(&mut self, ctx: &egui::Context) {
+        // a field focused last frame: egui drops that focus on Esc before this runs
+        let field_was = std::mem::replace(&mut self.field_was, ctx.text_edit_focused());
         // typing belongs to the text field; a button reached with Tab keeps only Enter and the
         // arrows, so one Tab press no longer switches every shortcut off
         // an open menu, the about box or the password dialog owns the keys (egui moves through a menu with the arrows)
@@ -1838,6 +1839,24 @@ impl App {
             }
         }
         let in_tree = self.tree_focus.is_some();
+        // while letters typed in the list narrow it (below), Backspace takes one off instead of
+        // going up, Esc clears them and Space is one more letter, not the folder sizes
+        let t = &mut self.tabs[self.cur];
+        if widget_focus.is_none() && !in_tree && !t.search.is_empty() {
+            // the list grows back, so a row number picked on the narrowed list goes stale
+            if k(Modifiers::NONE, Key::Backspace) {
+                t.search.pop();
+                (t.dirty, t.anchor) = (true, None);
+            // Esc that leaves a field (filter, address, rename…) is that field's, and is not
+            // consumed: a rename would take the lost focus for Enter
+            } else if !field_was && ctx.input(|i| i.key_pressed(Key::Escape)) {
+                t.search.clear();
+                (t.dirty, t.anchor) = (true, None);
+            }
+            k(Modifiers::NONE, Key::Space);
+        }
+        // a held Backspace that has just emptied the search does not go on up the folders
+        ctx.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Key { key: Key::Backspace, repeat: true, .. })));
         // consume_key ignores extra Alt/Shift, so every chord comes before its plain key
         // (Alt+Enter before Enter, Ctrl+Shift+C before Ctrl+C)
         let table: [(Modifiers, Key, Act); 23] = [
@@ -1910,6 +1929,29 @@ impl App {
         // arrow keys move the selection; Shift extends it
         let shift = ctx.input(|i| i.modifiers.shift);
         let t = &mut self.tabs[self.cur];
+        // type-to-filter: letters typed in the list go to its search box, which narrows the list
+        // to the names containing them; the first one left is selected, so Enter opens it
+        let typed: String = ctx.input(|i| i.events.iter().filter_map(|e| if let egui::Event::Text(s) = e { Some(s.as_str()) } else { None }).collect());
+        let typed = if t.search.is_empty() { typed.trim_start() } else { typed.as_str() };
+        // Alt+letter is a shortcut (Alt+P), not a letter; AltGr (ą, ż) comes without Alt
+        if !typed.is_empty() && !is_pc(&t.path) && !ctx.input(|i| i.modifiers.alt) {
+            t.search.push_str(typed);
+            t.dirty = true;
+            // the box shows what narrows the list, not the name filter
+            self.filter_open = false;
+            // the narrowed list keeps the order, so the first top-level name matching now is its
+            // first row (a folder's rows go by its name); results of "szukaj wszędzie" come anew.
+            // No anchor: a row number goes stale when the list changes (Ctrl+H), so a Shift range
+            // starts at the focused row (select_at)
+            let q = t.search.to_lowercase();
+            let first = t.view.iter().map(|&i| &t.all[i]).find(|e| e.depth == 0 && e.name.to_lowercase().contains(&q));
+            if let Some(p) = first.filter(|_| !t.search_all).map(|e| e.path.clone()) {
+                (t.sel, t.focus, t.anchor) = ([p.clone()].into(), Some(p), None);
+            }
+            t.scroll_to = Some(0);
+            self.kbd_focus = true;
+            return;
+        }
         let n = t.view.len();
         if n == 0 {
             return;
@@ -1953,25 +1995,8 @@ impl App {
         } else {
             None
         };
-        // type-ahead, as in Explorer: letters typed within 0.8 s jump to the next name starting with them
-        let typed: String = ctx.input(|i| i.events.iter().filter_map(|e| if let egui::Event::Text(s) = e { Some(s.to_lowercase()) } else { None }).collect());
-        let target = target.or_else(|| {
-            if typed.trim().is_empty() {
-                return None;
-            }
-            let now = ctx.input(|i| i.time);
-            if now - self.typed_at > 0.8 {
-                self.typed.clear();
-            }
-            self.typed_at = now;
-            self.typed.push_str(&typed);
-            // a fresh letter moves on from the current item; more letters refine it in place
-            let start = cur.map_or(0, |c| if self.typed.chars().count() == 1 { c + 1 } else { c });
-            (0..n).map(|k| (start + k) % n).find(|&k| t.all[t.view[k]].name.to_lowercase().starts_with(&self.typed))
-        });
         if let Some(i) = target {
-            // Shift with a typed letter only makes it a capital
-            select_at(t, i, shift && typed.is_empty(), false);
+            select_at(t, i, shift, false);
             t.scroll_to = Some(i);
             self.kbd_focus = true;
         }

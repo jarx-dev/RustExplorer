@@ -177,7 +177,7 @@ undone, and commands from the Windows menu are not undone by the program.
 | `Ctrl+Shift+C` | copy path | `Ctrl` `+` / `−` / `0` | zoom |
 | `↑` `↓` `Home` `End` | move through the list (with `Shift`, select) | `PgUp` / `PgDn` | page up / down |
 | `Esc` | cancels a rename, clears the search | middle button on a tab | close the tab (not a pinned one) |
-| `Space` | size of the selected folders (in the Size column) | | |
+| `Space` | size of the selected folders (in the Size column) | typing in the list | narrows it to the names containing the text (`Backspace` takes a letter off, `Esc` clears it) |
 
 </details>
 

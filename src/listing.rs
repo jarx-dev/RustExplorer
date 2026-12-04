@@ -917,7 +917,10 @@ fn hit_entry(h: rx_core::index::Hit) -> Entry {
 pub(crate) fn select_at(t: &mut Tab, i: usize, shift: bool, ctrl: bool) {
     let p = t.all[t.view[i]].path.clone();
     if shift {
-        let a = t.anchor.unwrap_or(i);
+        // the anchor may be a row of a longer list (results left, a search cleared) or gone:
+        // then the range starts at the focused row, as in Explorer, and keeps starting there
+        let a = t.anchor.filter(|&a| a < t.view.len()).or_else(|| t.focus.as_ref().and_then(|f| t.view.iter().position(|&j| &t.all[j].path == f))).unwrap_or(i);
+        t.anchor = Some(a);
         let (lo, hi) = (a.min(i), a.max(i));
         t.sel = (lo..=hi).map(|k| t.all[t.view[k]].path.clone()).collect();
     } else if ctrl {
