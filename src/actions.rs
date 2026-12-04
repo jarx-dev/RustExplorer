@@ -116,8 +116,6 @@ impl App {
             space_stale: false,
             shot_biggest: false,
             kbd_focus: false,
-            typed: String::new(),
-            typed_at: 0.0,
             told_tray: false,
             inactive_pane: false,
             tree_at: PathBuf::new(),
@@ -1838,6 +1836,19 @@ impl App {
             }
         }
         let in_tree = self.tree_focus.is_some();
+        // while letters typed in the list narrow it (below), Backspace takes one off instead of
+        // going up, Esc clears them and Space is one more letter, not the folder sizes
+        let t = &mut self.tabs[self.cur];
+        if widget_focus.is_none() && !in_tree && !t.search.is_empty() {
+            if k(Modifiers::NONE, Key::Backspace) {
+                t.search.pop();
+                t.dirty = true;
+            } else if k(Modifiers::NONE, Key::Escape) {
+                t.search.clear();
+                t.dirty = true;
+            }
+            k(Modifiers::NONE, Key::Space);
+        }
         // consume_key ignores extra Alt/Shift, so every chord comes before its plain key
         // (Alt+Enter before Enter, Ctrl+Shift+C before Ctrl+C)
         let table: [(Modifiers, Key, Act); 23] = [
@@ -1910,6 +1921,24 @@ impl App {
         // arrow keys move the selection; Shift extends it
         let shift = ctx.input(|i| i.modifiers.shift);
         let t = &mut self.tabs[self.cur];
+        // type-to-filter: letters typed in the list go to its search box, which narrows the list
+        // to the names containing them; the first one left is selected, so Enter opens it
+        let typed: String = ctx.input(|i| i.events.iter().filter_map(|e| if let egui::Event::Text(s) = e { Some(s.as_str()) } else { None }).collect());
+        let typed = if t.search.is_empty() { typed.trim_start() } else { typed.as_str() };
+        if !typed.is_empty() && !is_pc(&t.path) {
+            t.search.push_str(typed);
+            t.dirty = true;
+            // the box shows what narrows the list, not the name filter
+            self.filter_open = false;
+            // the narrowed list keeps the order, so the first name matching now is its first row
+            let q = t.search.to_lowercase();
+            if let Some(p) = t.view.iter().map(|&i| &t.all[i]).find(|e| e.name.to_lowercase().contains(&q)).map(|e| e.path.clone()) {
+                (t.sel, t.focus, t.anchor) = ([p.clone()].into(), Some(p), Some(0));
+            }
+            t.scroll_to = Some(0);
+            self.kbd_focus = true;
+            return;
+        }
         let n = t.view.len();
         if n == 0 {
             return;
@@ -1953,25 +1982,8 @@ impl App {
         } else {
             None
         };
-        // type-ahead, as in Explorer: letters typed within 0.8 s jump to the next name starting with them
-        let typed: String = ctx.input(|i| i.events.iter().filter_map(|e| if let egui::Event::Text(s) = e { Some(s.to_lowercase()) } else { None }).collect());
-        let target = target.or_else(|| {
-            if typed.trim().is_empty() {
-                return None;
-            }
-            let now = ctx.input(|i| i.time);
-            if now - self.typed_at > 0.8 {
-                self.typed.clear();
-            }
-            self.typed_at = now;
-            self.typed.push_str(&typed);
-            // a fresh letter moves on from the current item; more letters refine it in place
-            let start = cur.map_or(0, |c| if self.typed.chars().count() == 1 { c + 1 } else { c });
-            (0..n).map(|k| (start + k) % n).find(|&k| t.all[t.view[k]].name.to_lowercase().starts_with(&self.typed))
-        });
         if let Some(i) = target {
-            // Shift with a typed letter only makes it a capital
-            select_at(t, i, shift && typed.is_empty(), false);
+            select_at(t, i, shift, false);
             t.scroll_to = Some(i);
             self.kbd_focus = true;
         }

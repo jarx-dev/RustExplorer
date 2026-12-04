@@ -372,9 +372,6 @@ struct App {
     space_stale: bool,
     /// the list's focus moved by keyboard, so its focus ring shows (Explorer hides it for the mouse)
     kbd_focus: bool,
-    /// type-ahead: letters typed in the list and when the last one came
-    typed: String,
-    typed_at: f64,
     /// the notification "still running in the tray" was shown (once ever, kept in the layout)
     told_tray: bool,
     /// split view: the pane being drawn is the inactive one (its selection is grey)
@@ -533,8 +530,9 @@ struct App {
     /// screenshot mode (--scroll-end): the item the list has been scrolled to; None once at the end
     shot_scroll: Option<usize>,
     /// screenshot mode (--click-type <text>): Ctrl+L, a click in the search box, then this text, as
-    /// egui events (no real input), to see the box take focus from the address bar
-    shot_type: Option<String>,
+    /// egui events (no real input), to see the box take focus from the address bar; with --type
+    /// (the bool false) only the text, typed into the list
+    shot_type: Option<(String, bool)>,
     zoom: f32,
     logo: TextureHandle,
     /// file operations (copy, move, delete…) still running; an update waits for them
@@ -666,12 +664,12 @@ impl eframe::App for App {
             raw.focused = fg;
         }
         clipboard_keys(ctx, raw);
-        if let Some(text) = &self.shot_type {
-            let at = ctx.read_response(egui::Id::unique("search")).map(|r| r.rect.center());
+        if let Some((text, click)) = &self.shot_type {
+            let at = ctx.read_response(egui::Id::unique("search")).map(|r| r.rect.center()).filter(|_| *click);
             let press = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
             match (self.frames, at) {
                 // the address bar in edit first (Ctrl+L): the click must take focus from it
-                (50, _) => raw.events.push(egui::Event::Key { key: Key::L, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::CTRL | Modifiers::COMMAND }),
+                (50, Some(_)) => raw.events.push(egui::Event::Key { key: Key::L, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::CTRL | Modifiers::COMMAND }),
                 (60, Some(p)) => raw.events.extend([egui::Event::PointerMoved(p), press(p, true)]),
                 (61, Some(p)) => raw.events.push(press(p, false)),
                 (70, _) => raw.events.push(egui::Event::Text(text.clone())),
@@ -1127,7 +1125,7 @@ fn main() -> eframe::Result {
     // a folder given on the command line opens there instead of the saved tabs. Taken by its
     // look (a full path that is no flag's value), not asked of the disk: a share that does not
     // answer would hold the window back for seconds; a path that is no folder says so in its list
-    let valued = ["--screenshot", "--select", "--save-icon", "--find", "--search", "--filter", "--click-type", "--theme", "--size", "--lang", "--pin", "--split-to"];
+    let valued = ["--screenshot", "--select", "--save-icon", "--find", "--search", "--filter", "--click-type", "--type", "--theme", "--size", "--lang", "--pin", "--split-to"];
     let given = (1..args.len()).filter(|&i| !valued.contains(&args[i - 1].as_str())).map(|i| PathBuf::from(&args[i])).find(|p| p.is_absolute() || is_pc(p));
     let explicit = given.is_some() || select.is_some();
     // none: Documents, asked for only once no saved tab has taken its place (see below)
@@ -1249,7 +1247,7 @@ fn main() -> eframe::Result {
                     app.view = ViewMode::Thumbs;
                 }
                 app.shot_scroll = args.iter().any(|a| a == "--scroll-end").then_some(0);
-                app.shot_type = val("--click-type");
+                app.shot_type = val("--click-type").map(|t| (t, true)).or_else(|| val("--type").map(|t| (t, false)));
                 // --theme dark|light: the look is fixed (light without it), so a shot never depends
                 // on the test machine's Windows setting
                 let dark = args.iter().position(|a| a == "--theme").and_then(|i| args.get(i + 1)).is_some_and(|v| v == "dark");
