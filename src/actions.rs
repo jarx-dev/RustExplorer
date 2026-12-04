@@ -1940,11 +1940,13 @@ impl App {
             // the box shows what narrows the list, not the name filter
             self.filter_open = false;
             // the narrowed list keeps the order, so the first top-level name matching now is its
-            // first row (a folder's rows go by its name); results of "szukaj wszędzie" come anew
+            // first row (a folder's rows go by its name); results of "szukaj wszędzie" come anew.
+            // No anchor: a row number goes stale when the list changes (Ctrl+H), so a Shift range
+            // starts at the focused row (select_at)
             let q = t.search.to_lowercase();
             let first = t.view.iter().map(|&i| &t.all[i]).find(|e| e.depth == 0 && e.name.to_lowercase().contains(&q));
             if let Some(p) = first.filter(|_| !t.search_all).map(|e| e.path.clone()) {
-                (t.sel, t.focus, t.anchor) = ([p.clone()].into(), Some(p), Some(0));
+                (t.sel, t.focus, t.anchor) = ([p.clone()].into(), Some(p), None);
             }
             t.scroll_to = Some(0);
             self.kbd_focus = true;
