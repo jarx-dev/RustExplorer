@@ -1843,14 +1843,15 @@ impl App {
         // going up, Esc clears them and Space is one more letter, not the folder sizes
         let t = &mut self.tabs[self.cur];
         if widget_focus.is_none() && !in_tree && !t.search.is_empty() {
+            // the list grows back, so row 0 is no longer the anchor typing set
             if k(Modifiers::NONE, Key::Backspace) {
                 t.search.pop();
-                t.dirty = true;
+                (t.dirty, t.anchor) = (true, None);
             // Esc that leaves a field (filter, address, rename…) is that field's, and is not
             // consumed: a rename would take the lost focus for Enter
-            } else if !field_was && self.rename.is_none() && ctx.input(|i| i.key_pressed(Key::Escape)) {
+            } else if !field_was && ctx.input(|i| i.key_pressed(Key::Escape)) {
                 t.search.clear();
-                t.dirty = true;
+                (t.dirty, t.anchor) = (true, None);
             }
             k(Modifiers::NONE, Key::Space);
         }
