@@ -343,6 +343,8 @@ struct App {
     cur: usize,
     /// the search box edits the current tab's name filter instead of the search
     filter_open: bool,
+    /// a text field had the focus at the last App::keys (Esc leaving it is not the list's)
+    field_was: bool,
     /// the index, only while "szukaj wszędzie" is in use (freed a few minutes after, see listing.rs)
     index: Option<Arc<rx_core::index::Index>>,
     /// the index is being read or rescanned in the background

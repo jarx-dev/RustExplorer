@@ -102,6 +102,7 @@ impl App {
             tabs: vec![Tab::new(start)],
             cur: 0,
             filter_open: false,
+            field_was: false,
             index: None,
             index_busy: false,
             index_scanned: None,
@@ -1765,6 +1766,8 @@ impl App {
     }
 
     pub(crate) fn keys(&mut self, ctx: &egui::Context) {
+        // a field focused last frame: egui drops that focus on Esc before this runs
+        let field_was = std::mem::replace(&mut self.field_was, ctx.text_edit_focused());
         // typing belongs to the text field; a button reached with Tab keeps only Enter and the
         // arrows, so one Tab press no longer switches every shortcut off
         // an open menu, the about box or the password dialog owns the keys (egui moves through a menu with the arrows)
@@ -1843,9 +1846,9 @@ impl App {
             if k(Modifiers::NONE, Key::Backspace) {
                 t.search.pop();
                 t.dirty = true;
-            // egui drops a field's focus on Esc before this runs: Esc is left (not consumed) to
-            // a rename, which would otherwise take the lost focus for Enter
-            } else if self.rename.is_none() && ctx.input(|i| i.key_pressed(Key::Escape)) {
+            // Esc that leaves a field (filter, address, rename…) is that field's, and is not
+            // consumed: a rename would take the lost focus for Enter
+            } else if !field_was && self.rename.is_none() && ctx.input(|i| i.key_pressed(Key::Escape)) {
                 t.search.clear();
                 t.dirty = true;
             }
