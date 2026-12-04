@@ -1855,6 +1855,8 @@ impl App {
             }
             k(Modifiers::NONE, Key::Space);
         }
+        // a held Backspace that has just emptied the search does not go on up the folders
+        ctx.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Key { key: Key::Backspace, repeat: true, .. })));
         // consume_key ignores extra Alt/Shift, so every chord comes before its plain key
         // (Alt+Enter before Enter, Ctrl+Shift+C before Ctrl+C)
         let table: [(Modifiers, Key, Act); 23] = [
