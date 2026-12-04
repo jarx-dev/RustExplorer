@@ -1843,7 +1843,9 @@ impl App {
             if k(Modifiers::NONE, Key::Backspace) {
                 t.search.pop();
                 t.dirty = true;
-            } else if k(Modifiers::NONE, Key::Escape) {
+            // egui drops a field's focus on Esc before this runs: Esc is left (not consumed) to
+            // a rename, which would otherwise take the lost focus for Enter
+            } else if self.rename.is_none() && ctx.input(|i| i.key_pressed(Key::Escape)) {
                 t.search.clear();
                 t.dirty = true;
             }
@@ -1925,14 +1927,17 @@ impl App {
         // to the names containing them; the first one left is selected, so Enter opens it
         let typed: String = ctx.input(|i| i.events.iter().filter_map(|e| if let egui::Event::Text(s) = e { Some(s.as_str()) } else { None }).collect());
         let typed = if t.search.is_empty() { typed.trim_start() } else { typed.as_str() };
-        if !typed.is_empty() && !is_pc(&t.path) {
+        // Alt+letter is a shortcut (Alt+P), not a letter; AltGr (ą, ż) comes without Alt
+        if !typed.is_empty() && !is_pc(&t.path) && !ctx.input(|i| i.modifiers.alt) {
             t.search.push_str(typed);
             t.dirty = true;
             // the box shows what narrows the list, not the name filter
             self.filter_open = false;
-            // the narrowed list keeps the order, so the first name matching now is its first row
+            // the narrowed list keeps the order, so the first top-level name matching now is its
+            // first row (a folder's rows go by its name); results of "szukaj wszędzie" come anew
             let q = t.search.to_lowercase();
-            if let Some(p) = t.view.iter().map(|&i| &t.all[i]).find(|e| e.name.to_lowercase().contains(&q)).map(|e| e.path.clone()) {
+            let first = t.view.iter().map(|&i| &t.all[i]).find(|e| e.depth == 0 && e.name.to_lowercase().contains(&q));
+            if let Some(p) = first.filter(|_| !t.search_all).map(|e| e.path.clone()) {
                 (t.sel, t.focus, t.anchor) = ([p.clone()].into(), Some(p), Some(0));
             }
             t.scroll_to = Some(0);

@@ -669,7 +669,7 @@ impl eframe::App for App {
             let press = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
             match (self.frames, at) {
                 // the address bar in edit first (Ctrl+L): the click must take focus from it
-                (50, Some(_)) => raw.events.push(egui::Event::Key { key: Key::L, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::CTRL | Modifiers::COMMAND }),
+                (50, _) if *click => raw.events.push(egui::Event::Key { key: Key::L, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::CTRL | Modifiers::COMMAND }),
                 (60, Some(p)) => raw.events.extend([egui::Event::PointerMoved(p), press(p, true)]),
                 (61, Some(p)) => raw.events.push(press(p, false)),
                 (70, _) => raw.events.push(egui::Event::Text(text.clone())),
