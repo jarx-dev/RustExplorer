@@ -652,25 +652,7 @@ impl eframe::App for App {
         // a system drag out of the window, or Windows moving or resizing it, took the button's
         // release: egui would think it still held
         if std::mem::take(&mut self.drag_out_done) | sys::caption::take_release() {
-            use egui::Event::{PointerButton, PointerGone, PointerMoved};
-            let (held, last, modifiers) = ctx.input(|i| (i.pointer.primary_down(), i.pointer.latest_pos(), i.modifiers));
-            let button = egui::PointerButton::Primary;
-            let events = &mut raw.events;
-            // after the moves already waiting (a press that moved is no click) and before a new press
-            let at = events.iter().position(|e| matches!(e, PointerButton { button: b, .. } if *b == button)).unwrap_or(events.len());
-            // unless the real one came after all: two in one frame are a double click
-            if held && !matches!(events.get(at), Some(PointerButton { pressed: false, .. })) {
-                let moved = events[..at].iter().rev().find_map(|e| match e {
-                    PointerMoved(p) => Some(Some(*p)),
-                    PointerGone => Some(None),
-                    _ => None,
-                });
-                let pos = moved.unwrap_or(last);
-                events.insert(at, PointerButton { pos: pos.unwrap_or_default(), button, pressed: false, modifiers });
-                if pos.is_none() {
-                    events.insert(at + 1, PointerGone);
-                }
-            }
+            release_primary(ctx, raw);
         }
         // egui learns of window focus only from winit's Focused event; with it missed (a window brought
         // to the front from the tray or after an update) no text field showed its caret or took a
@@ -1078,6 +1060,87 @@ impl eframe::App for App {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
         }
+    }
+}
+
+/// Adds the primary button's release that Windows kept to itself, if egui still waits for it.
+fn release_primary(ctx: &egui::Context, raw: &mut egui::RawInput) {
+    use egui::Event::{PointerButton, PointerGone, PointerMoved};
+    let button = egui::PointerButton::Primary;
+    let (held, last, modifiers) = ctx.input(|i| (i.pointer.primary_down(), i.pointer.latest_pos(), i.modifiers));
+    let next = raw.events.iter().find_map(|e| match e {
+        PointerButton { button: b, pressed, .. } if *b == button => Some(*pressed),
+        _ => None,
+    });
+    // the real one may have come after all: two in one frame are a double click
+    if !held || next == Some(false) {
+        return;
+    }
+    // before all that waits, so that a new press stays pressed; a move far away first, as that
+    // press was Windows's and must never end as a click (on the X, say, after a quick resize there)
+    let release = PointerButton { pos: last.unwrap_or_default(), button, pressed: false, modifiers };
+    let gone = last.is_none().then_some(PointerGone);
+    raw.events.splice(0..0, [PointerMoved(pos2(-1e4, -1e4)), release].into_iter().chain(gone));
+}
+
+#[cfg(test)]
+mod release_tests {
+    use super::*;
+
+    /// One frame of a 200×40 title bar with a button at its left: (the button clicked, a drag of the bar began).
+    fn frame(ctx: &egui::Context, release: bool, events: Vec<egui::Event>) -> (bool, bool) {
+        let mut raw = egui::RawInput { events, ..Default::default() };
+        if release {
+            release_primary(ctx, &mut raw);
+        }
+        let mut out = (false, false);
+        let mut full = ctx.run_ui(raw, |ui| {
+            let bar = ui.interact(Rect::from_min_size(pos2(0.0, 0.0), vec2(200.0, 40.0)), egui::Id::unique("bar"), Sense::click_and_drag());
+            let x = ui.interact(Rect::from_min_size(pos2(0.0, 0.0), vec2(40.0, 40.0)), egui::Id::unique("x"), Sense::click());
+            out = (x.clicked(), bar.drag_started());
+        });
+        full.textures_delta.clear(); // egui panics when they are dropped undrawn
+        out
+    }
+
+    fn button(x: f32, pressed: bool) -> egui::Event {
+        egui::Event::PointerButton { pos: pos2(x, 20.0), button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE }
+    }
+
+    fn moved(x: f32) -> egui::Event {
+        egui::Event::PointerMoved(pos2(x, 20.0))
+    }
+
+    #[test]
+    fn a_window_move_without_its_release_leaves_the_next_drag_working() {
+        for release in [false, true] {
+            let ctx = egui::Context::default();
+            frame(&ctx, false, vec![moved(100.0)]);
+            frame(&ctx, false, vec![button(100.0, true)]);
+            assert!(frame(&ctx, false, vec![moved(120.0)]).1);
+            // Windows moved the window; the mouse "left" it and the release was lost
+            frame(&ctx, false, vec![egui::Event::PointerGone]);
+            // the next press waits already in the frame that adds the release
+            frame(&ctx, release, vec![moved(100.0), button(100.0, true)]);
+            // without the release the second drag never begins: the bug this is for
+            assert_eq!(frame(&ctx, false, vec![moved(120.0)]).1, release);
+        }
+    }
+
+    #[test]
+    fn the_added_release_is_never_a_click() {
+        for waiting in [vec![], vec![egui::Event::PointerGone], vec![moved(21.0)]] {
+            let ctx = egui::Context::default();
+            frame(&ctx, false, vec![moved(20.0)]);
+            frame(&ctx, false, vec![button(20.0, true)]);
+            assert!(!frame(&ctx, true, waiting).0);
+            assert!(!ctx.input(|i| i.pointer.any_down()));
+        }
+        // the real release, when it did come, stays the only one and clicks as ever
+        let ctx = egui::Context::default();
+        frame(&ctx, false, vec![moved(20.0)]);
+        frame(&ctx, false, vec![button(20.0, true)]);
+        assert!(frame(&ctx, true, vec![button(20.0, false)]).0);
     }
 }
 
