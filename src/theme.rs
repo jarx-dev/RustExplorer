@@ -575,7 +575,8 @@ pub(crate) fn caption_buttons(ui: &mut Ui) {
 
 /// Lets the frameless window be resized from its edges and corners.
 pub(crate) fn resize_edges(ctx: &egui::Context) {
-    use egui::{CursorIcon as C, ResizeDirection as D};
+    use egui::CursorIcon as C;
+    use sys::caption as edge;
     if ctx.input(|i| i.viewport().maximized.unwrap_or(false)) {
         return;
     }
@@ -588,20 +589,20 @@ pub(crate) fn resize_edges(ctx: &egui::Context) {
     let m = RESIZE_EDGE;
     let (l, rt, t, b) = (pos.x - r.left() < m, r.right() - pos.x < m, pos.y - r.top() < m, r.bottom() - pos.y < m);
     let hit = match (l, rt, t, b) {
-        (true, _, true, _) => Some((D::NorthWest, C::ResizeNorthWest)),
-        (_, true, true, _) => Some((D::NorthEast, C::ResizeNorthEast)),
-        (true, _, _, true) => Some((D::SouthWest, C::ResizeSouthWest)),
-        (_, true, _, true) => Some((D::SouthEast, C::ResizeSouthEast)),
-        (true, ..) => Some((D::West, C::ResizeWest)),
-        (_, true, ..) => Some((D::East, C::ResizeEast)),
-        (_, _, true, _) => Some((D::North, C::ResizeNorth)),
-        (.., true) => Some((D::South, C::ResizeSouth)),
+        (true, _, true, _) => Some((edge::HTTOPLEFT, C::ResizeNorthWest)),
+        (_, true, true, _) => Some((edge::HTTOPRIGHT, C::ResizeNorthEast)),
+        (true, _, _, true) => Some((edge::HTBOTTOMLEFT, C::ResizeSouthWest)),
+        (_, true, _, true) => Some((edge::HTBOTTOMRIGHT, C::ResizeSouthEast)),
+        (true, ..) => Some((edge::HTLEFT, C::ResizeWest)),
+        (_, true, ..) => Some((edge::HTRIGHT, C::ResizeEast)),
+        (_, _, true, _) => Some((edge::HTTOP, C::ResizeNorth)),
+        (.., true) => Some((edge::HTBOTTOM, C::ResizeSouth)),
         _ => None,
     };
-    if let Some((dir, cursor)) = hit {
+    if let Some((side, cursor)) = hit {
         ctx.set_cursor_icon(cursor);
         if ctx.input(|i| i.pointer.primary_pressed()) {
-            ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(dir));
+            edge::grab(side);
         }
     }
 }

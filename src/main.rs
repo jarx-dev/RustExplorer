@@ -791,8 +791,8 @@ impl eframe::App for App {
         egui::Panel::top("menu").frame(bar(Margin { left: 6, right: 0, top: 0, bottom: 0 })).show_separator_line(true).show(ui, |ui| {
             // empty parts of the menu bar act as the title bar: drag to move, double-click to maximise
             let title = ui.interact(ui.max_rect(), ui.scope_id().with("titlebar"), Sense::click_and_drag());
-            if title.drag_started() {
-                ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+            if title.drag_started_by(egui::PointerButton::Primary) {
+                sys::caption::grab(sys::caption::HTCAPTION);
             }
             if title.double_clicked() {
                 let max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
