@@ -652,18 +652,23 @@ impl eframe::App for App {
         // a system drag out of the window, or Windows moving or resizing it, took the button's
         // release: egui would think it still held
         if std::mem::take(&mut self.drag_out_done) | sys::caption::take_release() {
-            let (held, pos, modifiers) = ctx.input(|i| (i.pointer.primary_down(), i.pointer.latest_pos(), i.modifiers));
+            use egui::Event::{PointerButton, PointerGone, PointerMoved};
+            let (held, last, modifiers) = ctx.input(|i| (i.pointer.primary_down(), i.pointer.latest_pos(), i.modifiers));
             let button = egui::PointerButton::Primary;
-            let next = raw.events.iter().find_map(|e| match e {
-                egui::Event::PointerButton { button: b, pressed, .. } if *b == button => Some(*pressed),
-                _ => None,
-            });
+            let events = &mut raw.events;
+            // after the moves already waiting (a press that moved is no click) and before a new press
+            let at = events.iter().position(|e| matches!(e, PointerButton { button: b, .. } if *b == button)).unwrap_or(events.len());
             // unless the real one came after all: two in one frame are a double click
-            if held && next != Some(false) {
-                // first, so that a new press already waiting stays pressed
-                raw.events.insert(0, egui::Event::PointerButton { pos: pos.unwrap_or_default(), button, pressed: false, modifiers });
+            if held && !matches!(events.get(at), Some(PointerButton { pressed: false, .. })) {
+                let moved = events[..at].iter().rev().find_map(|e| match e {
+                    PointerMoved(p) => Some(Some(*p)),
+                    PointerGone => Some(None),
+                    _ => None,
+                });
+                let pos = moved.unwrap_or(last);
+                events.insert(at, PointerButton { pos: pos.unwrap_or_default(), button, pressed: false, modifiers });
                 if pos.is_none() {
-                    raw.events.insert(1, egui::Event::PointerGone);
+                    events.insert(at + 1, PointerGone);
                 }
             }
         }
