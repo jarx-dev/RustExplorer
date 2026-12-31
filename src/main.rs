@@ -649,10 +649,23 @@ impl eframe::App for App {
     /// egui sees it, or it would also park focus on the first button and the arrows would stop
     /// moving the selection.
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
-        // a system drag out of the window took the button's release: egui would think it still held
-        if std::mem::take(&mut self.drag_out_done) {
-            let (pos, modifiers) = ctx.input(|i| (i.pointer.latest_pos().unwrap_or_default(), i.modifiers));
-            raw.events.push(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, modifiers });
+        // a system drag out of the window, or Windows moving or resizing it, took the button's
+        // release: egui would think it still held
+        if std::mem::take(&mut self.drag_out_done) | sys::caption::take_release() {
+            let (held, pos, modifiers) = ctx.input(|i| (i.pointer.primary_down(), i.pointer.latest_pos(), i.modifiers));
+            let button = egui::PointerButton::Primary;
+            let next = raw.events.iter().find_map(|e| match e {
+                egui::Event::PointerButton { button: b, pressed, .. } if *b == button => Some(*pressed),
+                _ => None,
+            });
+            // unless the real one came after all: two in one frame are a double click
+            if held && next != Some(false) {
+                // first, so that a new press already waiting stays pressed
+                raw.events.insert(0, egui::Event::PointerButton { pos: pos.unwrap_or_default(), button, pressed: false, modifiers });
+                if pos.is_none() {
+                    raw.events.insert(1, egui::Event::PointerGone);
+                }
+            }
         }
         // egui learns of window focus only from winit's Focused event; with it missed (a window brought
         // to the front from the tray or after an update) no text field showed its caret or took a
